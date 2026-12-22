@@ -1,0 +1,83 @@
+# Doubao GitHub Pages Assistant
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          if [ -f pnpm-lock.yaml ]; then
+            corepack enable
+            pnpm install --frozen-lockfile
+          elif [ -f yarn.lock ]; then
+            corepack enable
+            yarn install --frozen-lockfile
+          elif [ -f bun.lockb ] || [ -f bun.lock ]; then
+            npm install -g bun
+            bun install --frozen-lockfile
+          elif [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          EXTRA=""
+          BASE="${{ steps.pages.outputs.base_path }}"
+          if grep -Eq '"vite"[[:space:]]*:' package.json && [ -n "$BASE" ]; then
+            EXTRA="--base=$BASE/"
+          fi
+
+          if [ -f pnpm-lock.yaml ]; then
+            if [ -n "$EXTRA" ]; then pnpm run build $EXTRA; else pnpm run build; fi
+          elif [ -f yarn.lock ]; then
+            if [ -n "$EXTRA" ]; then yarn build $EXTRA; else yarn build; fi
+          elif [ -f bun.lockb ] || [ -f bun.lock ]; then
+            if [ -n "$EXTRA" ]; then bun run build $EXTRA; else bun run build; fi
+          else
+            if [ -n "$EXTRA" ]; then npm run build -- $EXTRA; else npm run build; fi
+          fi
+
+      - name: Add .nojekyll
+        run: mkdir -p "dist" && touch "dist/.nojekyll"
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "dist"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
